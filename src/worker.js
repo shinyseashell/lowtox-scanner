@@ -1,7 +1,7 @@
 // Low-Tox Scanner server: serves the page from ./public and handles POST /api/analyze,
 // which sends a label photo to Gemini using the GEMINI_API_KEY secret (never sent to visitors).
 
-const GEMINI_MODEL = "gemini-2.5-flash";
+const GEMINI_MODEL = "gemini-3.5-flash-lite"; // gemini-2.5-flash is closed to new API keys
 const ALLOWED_TYPES = ["image/jpeg", "image/png", "image/webp"];
 const MAX_IMAGE_BASE64_CHARS = 8 * 1024 * 1024; // about 6 MB of image data
 
