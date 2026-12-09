@@ -65,12 +65,6 @@
           Snap a clear photo of any ingredient label to screen for endocrine disruptors, high-VOC solvents, and harsh irritants.
         </p>
 
-        <div id="familyCodeBox" class="hidden mb-3">
-          <label for="familyCode" class="block text-xs font-bold text-[#1F2421] mb-1.5">Gemini API key</label>
-          <input id="familyCode" type="password" autocomplete="off" spellcheck="false" placeholder="Paste the key you were given"
-            class="w-full min-h-[44px] rounded-xl border border-[#E2DFD7] bg-[#FAF9F6] px-3.5 text-[16px] focus:outline-none focus:ring-2 focus:ring-[#2C4A3E]" />
-          <p class="text-[11px] text-[#5C635E] mt-1">Saved only on this device. Get a free key at aistudio.google.com, or ask whoever shared this app.</p>
-        </div>
         <div class="bg-[#EFECE6] rounded-xl p-3.5 text-xs text-[#4A504C] leading-relaxed">
           <strong class="text-[#1F2421]">Scanning tip:</strong> Flatten curved bottles and ensure text is well-lit and in focus. Photos are analysed live by AI &mdash; results are a precautionary screen, not a lab or regulatory assessment.
         </div>
@@ -590,21 +584,8 @@ Respond with ONLY a JSON object, no markdown, in this exact shape:
     }
 
     // ---------- HOSTED MODE: send photo to our own /api/analyze function ----------
-    const codeBox = document.getElementById("familyCodeBox");
-    const codeInput = document.getElementById("familyCode");
-    function loadCode() { try { return localStorage.getItem("lowtox_gemini_key") || ""; } catch { return ""; } }
-    function saveCode(v) { try { localStorage.setItem("lowtox_gemini_key", v); } catch {} }
-    // A shared link like https://yoursite/#key=AIza... saves the key once, then hides it from the address bar
-    (function readKeyFromLink() {
-      const m = location.hash.match(/key=([A-Za-z0-9_\-]+)/);
-      if (m) {
-        saveCode(m[1]);
-        try { history.replaceState(null, "", location.pathname + location.search); } catch {}
-      }
-    })();
-    codeInput.value = loadCode();
-    codeInput.addEventListener("input", () => saveCode(codeInput.value.trim()));
-    getSample().then((s) => { if (!s) codeBox.classList.remove("hidden"); });
+    // Clear any Gemini key saved in this browser by the older version of the app.
+    try { localStorage.removeItem("lowtox_gemini_key"); } catch {}
 
     function blobToBase64(blob) {
       return new Promise((resolve, reject) => {
@@ -615,47 +596,26 @@ Respond with ONLY a JSON object, no markdown, in this exact shape:
       });
     }
 
-    const GEMINI_MODEL = "gemini-2.5-flash";
-
+    // The site's own server (src/worker.js) holds the Gemini key and runs the analysis.
     async function analyzeViaServer(blob) {
-      const key = codeInput.value.trim();
-      if (!key) throw { code: "wrong_code" };
       const image = await blobToBase64(blob);
       const mediaType = ["image/jpeg", "image/png", "image/webp"].includes(blob.type) ? blob.type : "image/jpeg";
       let res;
       try {
-        res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`, {
+        res = await fetch("/api/analyze", {
           method: "POST",
-          headers: { "content-type": "application/json", "x-goog-api-key": key },
-          body: JSON.stringify({
-            contents: [{ role: "user", parts: [
-              { inline_data: { mime_type: mediaType, data: image } },
-              { text: ANALYSIS_PROMPT }
-            ] }],
-            generationConfig: {
-              responseMimeType: "application/json",
-              maxOutputTokens: 8192,
-              temperature: 0.2,
-              thinkingConfig: { thinkingBudget: 1024 }
-            }
-          })
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ image, mediaType })
         });
       } catch {
         throw { code: "network" };
       }
       let data = {};
       try { data = await res.json(); } catch {}
-      const msg = (data.error && data.error.message) || "";
-      if (res.status === 429) throw { code: "rate_limited" };
-      if (res.status === 400 && /api key/i.test(msg)) throw { code: "wrong_code" };
-      if (res.status === 401 || res.status === 403) throw { code: "wrong_code" };
-      if (!res.ok) throw { code: "server", message: msg };
-      const cand = (data.candidates || [])[0] || {};
-      const text = ((cand.content && cand.content.parts) || [])
-        .filter((p) => typeof p.text === "string" && !p.thought)
-        .map((p) => p.text).join("");
-      if (!text) throw { code: "server", message: "No answer returned." };
-      return { text, truncated: cand.finishReason === "MAX_TOKENS" };
+      if (!res.ok || typeof data.text !== "string") {
+        throw { code: data.code || "server", message: data.message || "" };
+      }
+      return { text: data.text, truncated: data.truncated === true };
     }
 
     async function handleUserImage(e) {
@@ -697,14 +657,14 @@ Respond with ONLY a JSON object, no markdown, in this exact shape:
         switchView("capture");
         if (err && err.code === "not_granted") {
           showToast("Live analysis needs your permission. Tap Upload Photo again and allow access when asked.");
-        } else if (err && err.code === "wrong_code") {
-          codeBox.classList.remove("hidden");
-          codeInput.focus();
-          showToast("The Gemini API key is missing or not valid. Paste it in the box at the top and try again.");
+        } else if (err && err.code === "not_configured") {
+          showToast("Photo scanning isn't set up on this site yet. Please try again later.");
         } else if (err && err.code === "network") {
-          showToast("Couldn't reach Gemini. Check your internet connection and try again.");
+          showToast("Couldn't reach the scanner. Check your internet connection and try again.");
+        } else if (err && err.code === "too_many") {
+          showToast("You're scanning quickly! Please wait a minute and try again.");
         } else if (err && err.code === "rate_limited") {
-          showToast("The free Gemini limit was reached. Wait a minute (or until tomorrow if the daily limit is used up) and try again.");
+          showToast("The scanner is busy right now (free daily limit reached). Please try again in a minute, or tomorrow.");
         } else {
           showToast("Something went wrong while analyzing the photo" + (err && err.message ? ": " + err.message : ".") + " Please try again.");
         }
