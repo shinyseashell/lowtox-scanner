@@ -1,0 +1,927 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Low-Tox Scanner</title>
+  <meta name="claude:search" content="A mobile-style ingredient label scanner prototype that screens skincare and household products for endocrine disruptors and irritants. Users pick a sample scan or upload a real label photo that AI reads and grades live, then view a verdict score and filterable ingredient risk cards. Calm off-white app shell with green, amber and red risk badges and a scan history drawer." />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      background-color: #E8E6DF;
+      color: #1F2421;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    /* Custom subtle scrollbar hiding for filter pills */
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+
+    @keyframes scanline {
+      0% { transform: translateY(-100%); }
+      100% { transform: translateY(380px); }
+    }
+
+    .scan-beam {
+      animation: scanline 2s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex items-center justify-center sm:py-6">
+
+  <!-- Mobile App Shell (Simulates crisp mobile viewport on desktop, full screen on mobile) -->
+  <div class="w-full max-w-[440px] min-h-screen sm:min-h-[820px] sm:max-h-[860px] bg-[#F7F6F2] sm:rounded-[34px] sm:shadow-2xl sm:border sm:border-[#DCD9D0] flex flex-col relative overflow-hidden">
+
+    <!-- Top Header -->
+    <header class="flex items-center justify-between px-5 pt-5 pb-3 shrink-0 bg-[#F7F6F2]/90 backdrop-blur-md z-10">
+      <div class="flex items-center gap-2.5">
+        <span class="w-3 h-3 rounded-full bg-[#2C4A3E] inline-block shadow-sm"></span>
+        <h1 class="text-[18px] font-bold tracking-tight text-[#1F2421]">Low-Tox Scanner</h1>
+      </div>
+      <button id="historyBtn" type="button" class="inline-flex items-center gap-1.5 bg-white border border-[#E2DFD7] hover:bg-[#EFECE6] active:scale-95 transition rounded-full px-3.5 py-1.5 text-xs font-semibold text-[#1F2421] shadow-sm cursor-pointer">
+        <span>History</span>
+        <span id="historyCount" class="bg-[#EFECE6] text-[#1F2421] px-2 py-0.5 rounded-full text-[11px] font-bold">2</span>
+      </button>
+    </header>
+
+    <!-- ==================== VIEW 1: CAPTURE / UPLOAD ==================== -->
+    <main id="captureView" class="flex-1 flex flex-col px-5 pb-7 overflow-y-auto">
+      <!-- Hero Card -->
+      <section class="bg-white border border-[#E2DFD7] rounded-2xl p-5 shadow-sm mt-2">
+        <p class="text-[11px] uppercase tracking-widest font-bold text-[#2C4A3E] mb-2">Ingredient Intelligence</p>
+        <h2 class="text-2xl font-bold leading-snug tracking-tight text-[#1F2421] mb-2.5">
+          Check what goes on your skin, home, and plate.
+        </h2>
+        <p class="text-sm text-[#5C635E] leading-relaxed mb-4">
+          Snap a clear photo of any ingredient label to screen for endocrine disruptors, high-VOC solvents, and harsh irritants.
+        </p>
+
+        <div id="familyCodeBox" class="hidden mb-3">
+          <label for="familyCode" class="block text-xs font-bold text-[#1F2421] mb-1.5">Gemini API key</label>
+          <input id="familyCode" type="password" autocomplete="off" spellcheck="false" placeholder="Paste the key you were given"
+            class="w-full min-h-[44px] rounded-xl border border-[#E2DFD7] bg-[#FAF9F6] px-3.5 text-[16px] focus:outline-none focus:ring-2 focus:ring-[#2C4A3E]" />
+          <p class="text-[11px] text-[#5C635E] mt-1">Saved only on this device. Get a free key at aistudio.google.com, or ask whoever shared this app.</p>
+        </div>
+        <div class="bg-[#EFECE6] rounded-xl p-3.5 text-xs text-[#4A504C] leading-relaxed">
+          <strong class="text-[#1F2421]">Scanning tip:</strong> Flatten curved bottles and ensure text is well-lit and in focus. Photos are analysed live by AI &mdash; results are a precautionary screen, not a lab or regulatory assessment.
+        </div>
+      </section>
+
+      <!-- Interactive Demo Presets (For testing in preview without a physical bottle) -->
+      <section class="mt-4">
+        <p class="text-[11px] uppercase tracking-wider font-bold text-[#5C635E] mb-2 px-1">Try Precautionary Sample Scans</p>
+        <div class="grid grid-cols-1 gap-2">
+          <button type="button" data-sample="skincare" class="sample-btn flex items-center justify-between bg-white hover:bg-[#FAF9F6] active:scale-[0.99] transition border border-[#E2DFD7] rounded-xl px-3.5 py-2.5 text-left shadow-sm cursor-pointer">
+            <div>
+              <div class="text-xs font-bold text-[#1F2421]">Hydrating Daily Moisturizer</div>
+              <div class="text-[11px] text-[#5C635E]">Parabens, BHT &amp; Parfum &bull; EDCs Flagged</div>
+            </div>
+            <span class="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-[#FDECEC] text-[#991B1B] shrink-0">Avoid &bull; 2/10</span>
+          </button>
+
+          <button type="button" data-sample="cleanser" class="sample-btn flex items-center justify-between bg-white hover:bg-[#FAF9F6] active:scale-[0.99] transition border border-[#E2DFD7] rounded-xl px-3.5 py-2.5 text-left shadow-sm cursor-pointer">
+            <div>
+              <div class="text-xs font-bold text-[#1F2421]">Gentle Foaming Gel Cleanser</div>
+              <div class="text-[11px] text-[#5C635E]">Ethoxylated PEGs, SLES &amp; Dimethicone</div>
+            </div>
+            <span class="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-[#FEF5E6] text-[#8A5300] shrink-0">Caution &bull; 5/10</span>
+          </button>
+
+          <button type="button" data-sample="balm" class="sample-btn flex items-center justify-between bg-white hover:bg-[#FAF9F6] active:scale-[0.99] transition border border-[#E2DFD7] rounded-xl px-3.5 py-2.5 text-left shadow-sm cursor-pointer">
+            <div>
+              <div class="text-xs font-bold text-[#1F2421]">Botanical Shea Barrier Balm</div>
+              <div class="text-[11px] text-[#5C635E]">Unscented Plant Lipids &bull; Zero Flags</div>
+            </div>
+            <span class="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-[#E7F4EC] text-[#1B5E3A] shrink-0">Approved &bull; 10/10</span>
+          </button>
+        </div>
+      </section>
+
+      <!-- Hidden File Inputs -->
+      <input type="file" id="cameraInput" accept="image/*" capture="environment" class="hidden" />
+      <input type="file" id="galleryInput" accept="image/*" class="hidden" />
+
+      <!-- Bottom Thumb-Friendly Action Buttons -->
+      <div class="mt-auto pt-5 flex flex-col gap-2.5">
+        <button id="takePhotoBtn" type="button" class="w-full min-h-[52px] rounded-xl bg-[#2C4A3E] hover:bg-[#21382F] active:scale-[0.985] transition text-white font-semibold text-[15px] flex items-center justify-center gap-2.5 shadow-md cursor-pointer">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path>
+            <circle cx="12" cy="13" r="4"></circle>
+          </svg>
+          Take Photo
+        </button>
+        <button id="uploadPhotoBtn" type="button" class="w-full min-h-[50px] rounded-xl bg-white hover:bg-[#FAF9F6] active:scale-[0.985] transition text-[#1F2421] border border-[#E2DFD7] font-semibold text-[15px] flex items-center justify-center gap-2.5 shadow-sm cursor-pointer">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect>
+            <circle cx="8.5" cy="8.5" r="1.5"></circle>
+            <polyline points="21 15 16 10 5 21"></polyline>
+          </svg>
+          Upload Photo
+        </button>
+      </div>
+    </main>
+
+    <!-- ==================== VIEW 2: LOADING / SCANNING ==================== -->
+    <main id="loadingView" class="hidden flex-1 flex-col px-5 pb-7">
+      <div class="relative flex-1 rounded-2xl overflow-hidden bg-[#1A1D1B] flex items-center justify-center min-h-[380px] shadow-inner">
+        <img id="previewImage" alt="Ingredient label preview" class="w-full h-full object-cover opacity-45" />
+        <!-- Animated Scanning Laser Line -->
+        <div class="scan-beam absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-transparent via-emerald-400 to-transparent shadow-[0_0_15px_#34d399]"></div>
+
+        <div class="absolute inset-0 flex flex-col items-center justify-center text-white text-center p-6 bg-black/25">
+          <div class="w-11 h-11 border-4 border-white/25 border-t-white rounded-full animate-spin mb-4"></div>
+          <p class="text-lg font-bold tracking-tight">Scanning ingredients...</p>
+          <p class="text-xs text-white/80 mt-1">Extracting label text &amp; checking toxicity profile</p>
+        </div>
+      </div>
+    </main>
+
+    <!-- ==================== VIEW 3: RESULTS ==================== -->
+    <main id="resultsView" class="hidden flex-1 flex-col px-5 overflow-y-auto relative">
+      <!-- Overall Verdict Banner -->
+      <div id="verdictBanner" class="rounded-2xl p-4 border mb-3.5 transition-colors">
+        <div class="flex items-center justify-between gap-2 mb-2">
+          <div class="flex items-center gap-2">
+            <span id="verdictPill" class="text-[11px] font-extrabold tracking-wider uppercase px-2.5 py-1 rounded-full bg-white/85">
+              VERDICT
+            </span>
+            <span id="verdictScore" class="text-xs font-extrabold px-2 py-0.5 rounded-lg bg-black/10">
+              -/10
+            </span>
+          </div>
+          <span id="categoryTag" class="text-[11px] font-semibold opacity-85 truncate">Precautionary Audit</span>
+        </div>
+        <p id="verdictSummary" class="text-sm font-medium text-[#1F2421] leading-snug"></p>
+      </div>
+
+      <!-- Filter Pills -->
+      <div class="flex gap-2 overflow-x-auto pb-3 no-scrollbar shrink-0" role="tablist" aria-label="Filter ingredients by risk level">
+        <button type="button" class="filter-pill active border rounded-full px-3.5 py-1.5 text-xs font-semibold whitespace-nowrap cursor-pointer transition" data-filter="all">
+          All (<span id="countAll">0</span>)
+        </button>
+        <button type="button" class="filter-pill border rounded-full px-3.5 py-1.5 text-xs font-semibold whitespace-nowrap cursor-pointer transition" data-filter="HIGH_RISK">
+          High Risk (<span id="countHigh">0</span>)
+        </button>
+        <button type="button" class="filter-pill border rounded-full px-3.5 py-1.5 text-xs font-semibold whitespace-nowrap cursor-pointer transition" data-filter="EDC">
+          EDCs (<span id="countEdc">0</span>)
+        </button>
+        <button type="button" class="filter-pill border rounded-full px-3.5 py-1.5 text-xs font-semibold whitespace-nowrap cursor-pointer transition" data-filter="MODERATE_RISK">
+          Moderate (<span id="countMod">0</span>)
+        </button>
+        <button type="button" class="filter-pill border rounded-full px-3.5 py-1.5 text-xs font-semibold whitespace-nowrap cursor-pointer transition" data-filter="LOW_RISK">
+          Low Risk (<span id="countLow">0</span>)
+        </button>
+      </div>
+
+      <!-- Ingredient Cards List -->
+      <div id="ingredientsList" class="flex flex-col gap-2.5 pb-24"></div>
+
+      <!-- Sticky Footer Button -->
+      <div class="sticky bottom-0 left-0 right-0 pt-4 pb-5 bg-gradient-to-t from-[#F7F6F2] via-[#F7F6F2] to-transparent mt-auto">
+        <button id="scanAnotherBtn" type="button" class="w-full min-h-[50px] rounded-xl bg-[#2C4A3E] hover:bg-[#21382F] active:scale-[0.985] transition text-white font-semibold text-[15px] shadow-md cursor-pointer">
+          Scan Another Product
+        </button>
+      </div>
+    </main>
+
+    <!-- ==================== RECENT SCANS DRAWER ==================== -->
+    <div id="historyDrawer" class="hidden absolute inset-0 bg-black/45 z-40 flex justify-end backdrop-blur-[1px]">
+      <div class="w-[86%] max-w-[350px] bg-[#F7F6F2] h-full p-5 flex flex-col shadow-2xl">
+        <div class="flex items-center justify-between pb-3.5 border-b border-[#E2DFD7]">
+          <h3 class="text-base font-bold text-[#1F2421]">Recent Scans</h3>
+          <button id="closeHistoryBtn" type="button" class="text-2xl leading-none text-[#5C635E] hover:text-[#1F2421] p-1 cursor-pointer">&times;</button>
+        </div>
+
+        <div id="historyList" class="flex-1 overflow-y-auto py-3.5 flex flex-col gap-2.5"></div>
+
+        <button id="clearHistoryBtn" type="button" class="text-xs font-semibold text-[#991B1B] hover:underline py-2.5 cursor-pointer">
+          Clear History
+        </button>
+      </div>
+    </div>
+
+    <!-- ==================== MESSAGE TOAST ==================== -->
+    <div id="toastBanner" class="hidden absolute bottom-5 left-4 right-4 bg-[#1F2421] text-white px-4 py-3 rounded-xl flex items-center justify-between gap-3 z-50 text-xs shadow-lg">
+      <p id="toastMessage" class="leading-relaxed"></p>
+      <button id="dismissToastBtn" type="button" class="bg-white/15 hover:bg-white/25 px-2.5 py-1 rounded-lg font-semibold shrink-0 cursor-pointer">OK</button>
+    </div>
+
+  </div>
+
+  <script>
+    // Strict precautionary sample datasets matching the exact output JSON schema
+    const SAMPLE_SCANS = {
+      skincare: {
+        product_name: "Hydrating Daily Moisturizer",
+        overall_verdict: "AVOID",
+        overall_score_out_of_10: 2,
+        summary: "Contains confirmed and suspected endocrine disruptors including Propylparaben and BHT, alongside undisclosed Fragrance/Parfum. Multiple ingredients are flagged across EU, EDLists, and Campaign for Safe Cosmetics red lists.",
+        ingredients: [
+          {
+            scanned_name: "Propylparaben",
+            inci_name: "PROPYLPARABEN",
+            risk_level: "HIGH_RISK",
+            is_endocrine_disruptor: true,
+            flagged_by: ["EDLists List I", "DEDuCT", "ChemSec SIN List", "CSC Red List Tier 1"],
+            reason: "Confirmed estrogenic endocrine disruptor linked to reproductive toxicity and hormone signaling interference."
+          },
+          {
+            scanned_name: "Parfum / Fragrance",
+            inci_name: "PARFUM",
+            risk_level: "HIGH_RISK",
+            is_endocrine_disruptor: true,
+            flagged_by: ["CSC Red List Tier 1", "EWG Skin Deep"],
+            reason: "Undisclosed umbrella fragrance mixture that frequently conceals phthalates, synthetic musks, and sensitizers."
+          },
+          {
+            scanned_name: "BHT",
+            inci_name: "BHT",
+            risk_level: "HIGH_RISK",
+            is_endocrine_disruptor: true,
+            flagged_by: ["EDLists List II", "ECHA Assessment List", "CSC Red List Tier 2"],
+            reason: "Synthetic antioxidant under formal EU evaluation for thyroid and endocrine disruption."
+          },
+          {
+            scanned_name: "PEG-100 Stearate",
+            inci_name: "PEG-100 STEARATE",
+            risk_level: "MODERATE_RISK",
+            is_endocrine_disruptor: false,
+            flagged_by: ["CSC Red List Tier 3", "EWG Skin Deep"],
+            reason: "Ethoxylated emulsifier carrying potential contamination risk from carcinogenic 1,4-dioxane and ethylene oxide."
+          },
+          {
+            scanned_name: "Aqva (Water)",
+            inci_name: "AQUA",
+            risk_level: "LOW_RISK",
+            is_endocrine_disruptor: false,
+            flagged_by: [],
+            reason: "Well-studied, benign aqueous solvent base with no toxicity flags."
+          },
+          {
+            scanned_name: "Glycerin",
+            inci_name: "GLYCERIN",
+            risk_level: "LOW_RISK",
+            is_endocrine_disruptor: false,
+            flagged_by: [],
+            reason: "Benign, well-tolerated humectant with strong safety data."
+          },
+          {
+            scanned_name: "Squalane",
+            inci_name: "SQUALANE",
+            risk_level: "LOW_RISK",
+            is_endocrine_disruptor: false,
+            flagged_by: [],
+            reason: "Biocompatible, non-irritating emollient with no endocrine or contamination concerns."
+          }
+        ]
+      },
+      cleanser: {
+        product_name: "Gentle Foaming Gel Cleanser",
+        overall_verdict: "CAUTION",
+        overall_score_out_of_10: 5,
+        summary: "Free of confirmed endocrine disruptors and undisclosed fragrance, but relies on ethoxylated surfactants and synthetic silicones. Contamination risks from 1,4-dioxane and potential skin irritation warrant caution.",
+        ingredients: [
+          {
+            scanned_name: "Sodium Laureth Sulfate",
+            inci_name: "SODIUM LAURETH SULFATE",
+            risk_level: "MODERATE_RISK",
+            is_endocrine_disruptor: false,
+            flagged_by: ["CSC Red List Tier 3", "EWG Skin Deep"],
+            reason: "Ethoxylated surfactant carrying 1,4-dioxane contamination concerns and skin barrier irritation risk."
+          },
+          {
+            scanned_name: "PEG-40 Hydrogenated Castor Oil",
+            inci_name: "PEG-40 HYDROGENATED CASTOR OIL",
+            risk_level: "MODERATE_RISK",
+            is_endocrine_disruptor: false,
+            flagged_by: ["EWG Skin Deep"],
+            reason: "Ethoxylated solubilizer flagged under precautionary rules for potential ethylene oxide and 1,4-dioxane residues."
+          },
+          {
+            scanned_name: "Dimethicone",
+            inci_name: "DIMETHICONE",
+            risk_level: "MODERATE_RISK",
+            is_endocrine_disruptor: false,
+            flagged_by: ["Precautionary Silicone Rule"],
+            reason: "Synthetic silicone polymer with environmental persistence concerns and potential siloxane trace impurities."
+          },
+          {
+            scanned_name: "Water",
+            inci_name: "AQUA",
+            risk_level: "LOW_RISK",
+            is_endocrine_disruptor: false,
+            flagged_by: [],
+            reason: "Benign solvent base with no regulatory or hazard flags."
+          },
+          {
+            scanned_name: "Coco-Glucoside",
+            inci_name: "COCO-GLUCOSIDE",
+            risk_level: "LOW_RISK",
+            is_endocrine_disruptor: false,
+            flagged_by: [],
+            reason: "Mild, biodegradable sugar-derived surfactant with a clean safety profile."
+          }
+        ]
+      },
+      balm: {
+        product_name: "Botanical Shea Barrier Balm",
+        overall_verdict: "LOW_TOX_APPROVED",
+        overall_score_out_of_10: 10,
+        summary: "Clean, fragrance-free formulation composed exclusively of well-studied botanical lipids and antioxidants. Zero endocrine disruptors, ethoxylated compounds, or regulatory red flags detected.",
+        ingredients: [
+          {
+            scanned_name: "Butyrospermum Parkii Butter",
+            inci_name: "BUTYROSPERMUM PARKII BUTTER",
+            risk_level: "LOW_RISK",
+            is_endocrine_disruptor: false,
+            flagged_by: [],
+            reason: "Well-studied, benign plant-derived emollient with no toxicity flags."
+          },
+          {
+            scanned_name: "Simmondsia Chinensis Seed Oil",
+            inci_name: "SIMMONDSIA CHINENSIS SEED OIL",
+            risk_level: "LOW_RISK",
+            is_endocrine_disruptor: false,
+            flagged_by: [],
+            reason: "Non-toxic botanical wax ester with an excellent dermal safety record."
+          },
+          {
+            scanned_name: "Cera Alba",
+            inci_name: "CERA ALBA",
+            risk_level: "LOW_RISK",
+            is_endocrine_disruptor: false,
+            flagged_by: [],
+            reason: "Natural protective barrier wax free of synthetic contamination risks."
+          },
+          {
+            scanned_name: "Tocopherol",
+            inci_name: "TOCOPHEROL",
+            risk_level: "LOW_RISK",
+            is_endocrine_disruptor: false,
+            flagged_by: [],
+            reason: "Well-characterized Vitamin E antioxidant with no flags across any reference standard."
+          }
+        ]
+      }
+    };
+
+    // Escape any text from the AI before inserting into HTML
+    function esc(v) {
+      return String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    }
+
+    // State
+    let currentScanData = null;
+    let activeFilter = "all";
+    let recentScans = [
+      {
+        timestamp: "Today, 10:15 AM",
+        data: SAMPLE_SCANS.skincare
+      },
+      {
+        timestamp: "Yesterday",
+        data: SAMPLE_SCANS.balm
+      }
+    ];
+
+    // DOM References
+    const captureView = document.getElementById("captureView");
+    const loadingView = document.getElementById("loadingView");
+    const resultsView = document.getElementById("resultsView");
+    const previewImage = document.getElementById("previewImage");
+    const cameraInput = document.getElementById("cameraInput");
+    const galleryInput = document.getElementById("galleryInput");
+    const toastBanner = document.getElementById("toastBanner");
+    const toastMessage = document.getElementById("toastMessage");
+
+    // View Switching
+    function switchView(viewName) {
+      captureView.classList.add("hidden");
+      captureView.classList.remove("flex");
+      loadingView.classList.add("hidden");
+      loadingView.classList.remove("flex");
+      resultsView.classList.add("hidden");
+      resultsView.classList.remove("flex");
+
+      const target = viewName === "capture" ? captureView : viewName === "loading" ? loadingView : resultsView;
+      target.classList.remove("hidden");
+      target.classList.add("flex");
+    }
+
+    function showToast(msg) {
+      toastMessage.textContent = msg;
+      toastBanner.classList.remove("hidden");
+    }
+
+    document.getElementById("dismissToastBtn").addEventListener("click", () => {
+      toastBanner.classList.add("hidden");
+    });
+
+    // Generate a crisp synthetic label SVG data URI for sample previews
+    function createSampleLabelPreview(title) {
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="600" height="800" viewBox="0 0 600 800">
+        <rect width="600" height="800" fill="#2A2F2C"/>
+        <rect x="60" y="140" width="480" height="520" rx="24" fill="#F7F6F2"/>
+        <text x="100" y="215" font-family="sans-serif" font-size="22" font-weight="bold" fill="#1F2421">${title}</text>
+        <text x="100" y="265" font-family="monospace" font-size="16" fill="#4A504C">INGREDIENTS: Aqua, Glycerin, Squalane,</text>
+        <text x="100" y="295" font-family="monospace" font-size="16" fill="#4A504C">PEG-100 Stearate, Propylparaben, BHT,</text>
+        <text x="100" y="325" font-family="monospace" font-size="16" fill="#4A504C">Parfum / Fragrance, Tocopherol...</text>
+        <rect x="100" y="380" width="400" height="2" fill="#DCD9D0"/>
+        <text x="100" y="425" font-family="sans-serif" font-size="14" fill="#5C635E">Net Wt. 100 mL / 3.4 fl. oz.</text>
+      </svg>`;
+      return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
+    }
+
+    // Run Scan Simulation (for both sample buttons and user-uploaded images)
+    function runScanWorkflow(imageSrc, resultData, isUserUpload = false) {
+      previewImage.src = imageSrc;
+      switchView("loading");
+
+      setTimeout(() => {
+        currentScanData = resultData;
+        activeFilter = "all";
+        recentScans.unshift({
+          timestamp: "Just now",
+          data: resultData
+        });
+        if (recentScans.length > 10) recentScans.pop();
+        updateHistoryBadge();
+        renderResults(resultData);
+        switchView("results");
+
+        if (isUserUpload) {
+          
+        }
+      }, 1350);
+    }
+
+    // Sample Label Click Handlers
+    document.querySelectorAll(".sample-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const key = btn.dataset.sample;
+        const sample = SAMPLE_SCANS[key];
+        const title = btn.querySelector("div > div").textContent;
+        runScanWorkflow(createSampleLabelPreview(title), sample, false);
+      });
+    });
+
+    // Camera & Gallery Handlers
+    document.getElementById("takePhotoBtn").addEventListener("click", () => cameraInput.click());
+    document.getElementById("uploadPhotoBtn").addEventListener("click", () => galleryInput.click());
+
+    // ---------- LIVE ANALYSIS (Claude vision via artifact "sample" capability) ----------
+    let samplePromise = null;
+    function getSample() {
+      if (!samplePromise) {
+        samplePromise = (window.claude && window.claude.use)
+          ? window.claude.use("sample").catch(() => null)
+          : Promise.resolve(null);
+      }
+      return samplePromise;
+    }
+    getSample();
+
+    const loadingTitle = document.querySelector("#loadingView p.text-lg");
+    const loadingSub = document.querySelector("#loadingView p.text-xs");
+    function setLoadingText(title, sub) {
+      if (loadingTitle) loadingTitle.textContent = title;
+      if (loadingSub) loadingSub.textContent = sub;
+    }
+
+    // Shrink large phone photos to keep uploads fast while keeping label text legible
+    function prepareImage(file) {
+      return new Promise((resolve) => {
+        const url = URL.createObjectURL(file);
+        const img = new Image();
+        img.onload = () => {
+          const max = 1568;
+          const scale = Math.min(1, max / Math.max(img.width, img.height));
+          const canvas = document.createElement("canvas");
+          canvas.width = Math.round(img.width * scale);
+          canvas.height = Math.round(img.height * scale);
+          canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
+          canvas.toBlob((blob) => {
+            URL.revokeObjectURL(url);
+            resolve({ blob: blob || file, preview: canvas.toDataURL("image/jpeg", 0.7) });
+          }, "image/jpeg", 0.88);
+        };
+        img.onerror = () => {
+          URL.revokeObjectURL(url);
+          resolve({ blob: file, preview: "" });
+        };
+        img.src = url;
+      });
+    }
+
+    const ANALYSIS_PROMPT = `You are a precautionary "low-tox" ingredient auditor. The attached photo should show a product's ingredient label (cosmetics, personal care, household cleaning, or food).
+
+1. Read the ingredient list exactly as printed (OCR). Correct obvious OCR typos to the standard INCI name. If the list is cut off or partly illegible, analyse what you can read and say so in the summary.
+2. Assess EVERY ingredient you read, in label order, against well-known references: EU endocrine disruptor lists (EDLists), DEDuCT, ChemSec SIN List, ECHA assessments, Campaign for Safe Cosmetics Red List, EWG Skin Deep, and IARC classifications. Only cite a list if you are reasonably confident the ingredient appears on it. Use an empty array when nothing applies.
+3. risk_level rules:
+   - HIGH_RISK: confirmed or suspected endocrine disruptors, undisclosed "fragrance/parfum", formaldehyde releasers, known carcinogens/reproductive toxicants, strong sensitizers.
+   - MODERATE_RISK: ethoxylated ingredients (PEGs, laureth/ceteareth, polysorbates) due to 1,4-dioxane/ethylene oxide contamination, harsh sulfates, silicones (precautionary), high-VOC solvents, common irritants.
+   - LOW_RISK: well-studied benign ingredients.
+   - UNKNOWN: you cannot identify the ingredient confidently.
+4. overall_verdict: "AVOID" if any HIGH_RISK ingredient or any endocrine disruptor; "CAUTION" if any MODERATE_RISK or UNKNOWN; otherwise "LOW_TOX_APPROVED".
+5. overall_score_out_of_10: integer 0-10 (10 = cleanest). AVOID scores 0-3, CAUTION 4-7, LOW_TOX_APPROVED 8-10.
+6. product_name: brand/product name if visible on the photo, otherwise a short descriptive name like "Scanned Face Cream".
+7. summary: 1-2 plain sentences naming the key concerns (or why it is clean).
+8. reason: one short sentence per ingredient.
+
+If the photo does not show a readable ingredient list, return {"error": "<short explanation of what is wrong, e.g. blurry, no ingredient list visible>"}.
+
+Respond with ONLY a JSON object, no markdown, in this exact shape:
+{"product_name": string, "overall_verdict": "AVOID"|"CAUTION"|"LOW_TOX_APPROVED", "overall_score_out_of_10": number, "summary": string, "ingredients": [{"scanned_name": string, "inci_name": string, "risk_level": "HIGH_RISK"|"MODERATE_RISK"|"LOW_RISK"|"UNKNOWN", "is_endocrine_disruptor": boolean, "flagged_by": string[], "reason": string}]}`;
+
+    function parseResult(raw) {
+      if (raw && typeof raw === "object") return raw;
+      const text = String(raw || "");
+      const start = text.indexOf("{");
+      const end = text.lastIndexOf("}");
+      if (start === -1 || end === -1) throw new Error("No JSON in response");
+      return JSON.parse(text.slice(start, end + 1));
+    }
+
+    function normalizeResult(d) {
+      const verdicts = ["AVOID", "CAUTION", "LOW_TOX_APPROVED"];
+      const risks = ["HIGH_RISK", "MODERATE_RISK", "LOW_RISK", "UNKNOWN"];
+      const ingredients = (Array.isArray(d.ingredients) ? d.ingredients : []).map((i) => ({
+        scanned_name: String(i.scanned_name || i.inci_name || "Unnamed ingredient"),
+        inci_name: String(i.inci_name || i.scanned_name || ""),
+        risk_level: risks.includes(String(i.risk_level).toUpperCase()) ? String(i.risk_level).toUpperCase() : "UNKNOWN",
+        is_endocrine_disruptor: i.is_endocrine_disruptor === true,
+        flagged_by: Array.isArray(i.flagged_by) ? i.flagged_by.map(String) : [],
+        reason: String(i.reason || "")
+      }));
+      let verdict = String(d.overall_verdict || "").toUpperCase();
+      if (!verdicts.includes(verdict)) verdict = "CAUTION";
+      let score = Math.round(Number(d.overall_score_out_of_10));
+      if (!Number.isFinite(score)) score = null;
+      else score = Math.max(0, Math.min(10, score));
+      return {
+        product_name: String(d.product_name || "Scanned Product"),
+        overall_verdict: verdict,
+        overall_score_out_of_10: score,
+        summary: String(d.summary || ""),
+        ingredients
+      };
+    }
+
+    function finishScan(resultData) {
+      currentScanData = resultData;
+      activeFilter = "all";
+      recentScans.unshift({
+        timestamp: new Date().toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }),
+        data: resultData
+      });
+      if (recentScans.length > 10) recentScans.pop();
+      updateHistoryBadge();
+      renderResults(resultData);
+      switchView("results");
+    }
+
+    // ---------- HOSTED MODE: send photo to our own /api/analyze function ----------
+    const codeBox = document.getElementById("familyCodeBox");
+    const codeInput = document.getElementById("familyCode");
+    function loadCode() { try { return localStorage.getItem("lowtox_gemini_key") || ""; } catch { return ""; } }
+    function saveCode(v) { try { localStorage.setItem("lowtox_gemini_key", v); } catch {} }
+    // A shared link like https://yoursite/#key=AIza... saves the key once, then hides it from the address bar
+    (function readKeyFromLink() {
+      const m = location.hash.match(/key=([A-Za-z0-9_\-]+)/);
+      if (m) {
+        saveCode(m[1]);
+        try { history.replaceState(null, "", location.pathname + location.search); } catch {}
+      }
+    })();
+    codeInput.value = loadCode();
+    codeInput.addEventListener("input", () => saveCode(codeInput.value.trim()));
+    getSample().then((s) => { if (!s) codeBox.classList.remove("hidden"); });
+
+    function blobToBase64(blob) {
+      return new Promise((resolve, reject) => {
+        const r = new FileReader();
+        r.onload = () => resolve(String(r.result).split(",")[1] || "");
+        r.onerror = reject;
+        r.readAsDataURL(blob);
+      });
+    }
+
+    const GEMINI_MODEL = "gemini-2.5-flash";
+
+    async function analyzeViaServer(blob) {
+      const key = codeInput.value.trim();
+      if (!key) throw { code: "wrong_code" };
+      const image = await blobToBase64(blob);
+      const mediaType = ["image/jpeg", "image/png", "image/webp"].includes(blob.type) ? blob.type : "image/jpeg";
+      let res;
+      try {
+        res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`, {
+          method: "POST",
+          headers: { "content-type": "application/json", "x-goog-api-key": key },
+          body: JSON.stringify({
+            contents: [{ role: "user", parts: [
+              { inline_data: { mime_type: mediaType, data: image } },
+              { text: ANALYSIS_PROMPT }
+            ] }],
+            generationConfig: {
+              responseMimeType: "application/json",
+              maxOutputTokens: 8192,
+              temperature: 0.2,
+              thinkingConfig: { thinkingBudget: 1024 }
+            }
+          })
+        });
+      } catch {
+        throw { code: "network" };
+      }
+      let data = {};
+      try { data = await res.json(); } catch {}
+      const msg = (data.error && data.error.message) || "";
+      if (res.status === 429) throw { code: "rate_limited" };
+      if (res.status === 400 && /api key/i.test(msg)) throw { code: "wrong_code" };
+      if (res.status === 401 || res.status === 403) throw { code: "wrong_code" };
+      if (!res.ok) throw { code: "server", message: msg };
+      const cand = (data.candidates || [])[0] || {};
+      const text = ((cand.content && cand.content.parts) || [])
+        .filter((p) => typeof p.text === "string" && !p.thought)
+        .map((p) => p.text).join("");
+      if (!text) throw { code: "server", message: "No answer returned." };
+      return { text, truncated: cand.finishReason === "MAX_TOKENS" };
+    }
+
+    async function handleUserImage(e) {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      toastBanner.classList.add("hidden");
+
+      const { blob, preview } = await prepareImage(file);
+      previewImage.src = preview;
+      setLoadingText("Reading your label...", "Extracting ingredients & checking toxicity references");
+      switchView("loading");
+
+      const sample = await getSample();
+
+      try {
+        const answer = !sample ? await analyzeViaServer(blob) : await sample(ANALYSIS_PROMPT, {
+          images: [blob],
+          modelTier: "default",
+          cache: false,
+          onText: ({ text }) => {
+            if (text && text !== "Thinking...") setLoadingText("Analyzing ingredients...", "Cross-checking each ingredient against reference lists");
+          }
+        });
+        const parsed = parseResult(answer.text);
+        if (parsed.error) {
+          switchView("capture");
+          showToast("Couldn't read that label: " + parsed.error + " Try a flatter, sharper, well-lit photo.");
+          return;
+        }
+        const result = normalizeResult(parsed);
+        if (result.ingredients.length === 0) {
+          switchView("capture");
+          showToast("No ingredients were found in that photo. Try again with the ingredient list filling the frame.");
+          return;
+        }
+        finishScan(result);
+        if (answer.truncated) showToast("The ingredient list was very long, so some results may be missing.");
+      } catch (err) {
+        switchView("capture");
+        if (err && err.code === "not_granted") {
+          showToast("Live analysis needs your permission. Tap Upload Photo again and allow access when asked.");
+        } else if (err && err.code === "wrong_code") {
+          codeBox.classList.remove("hidden");
+          codeInput.focus();
+          showToast("The Gemini API key is missing or not valid. Paste it in the box at the top and try again.");
+        } else if (err && err.code === "network") {
+          showToast("Couldn't reach Gemini. Check your internet connection and try again.");
+        } else if (err && err.code === "rate_limited") {
+          showToast("The free Gemini limit was reached. Wait a minute (or until tomorrow if the daily limit is used up) and try again.");
+        } else {
+          showToast("Something went wrong while analyzing the photo" + (err && err.message ? ": " + err.message : ".") + " Please try again.");
+        }
+      } finally {
+        setLoadingText("Scanning ingredients...", "Extracting label text & checking toxicity profile");
+        cameraInput.value = "";
+        galleryInput.value = "";
+      }
+    }
+
+    cameraInput.addEventListener("change", handleUserImage);
+    galleryInput.addEventListener("change", handleUserImage);
+
+    document.getElementById("scanAnotherBtn").addEventListener("click", () => {
+      cameraInput.value = "";
+      galleryInput.value = "";
+      switchView("capture");
+    });
+
+    // Render Results Screen using strict precautionary JSON schema
+    function renderResults(data) {
+      const verdict = (data.overall_verdict || "CAUTION").toUpperCase();
+      const banner = document.getElementById("verdictBanner");
+      const pill = document.getElementById("verdictPill");
+      const scoreEl = document.getElementById("verdictScore");
+
+      const styles = {
+        LOW_TOX_APPROVED: {
+          banner: "bg-[#E7F4EC] border-[#B7DFC7] text-[#1B5E3A]",
+          label: "Low-Tox Approved"
+        },
+        CAUTION: {
+          banner: "bg-[#FEF5E6] border-[#F5D59B] text-[#8A5300]",
+          label: "Caution"
+        },
+        AVOID: {
+          banner: "bg-[#FDECEC] border-[#F8BABA] text-[#991B1B]",
+          label: "Avoid"
+        }
+      };
+
+      const style = styles[verdict] || styles.CAUTION;
+      banner.className = `rounded-2xl p-4 border mb-3.5 transition-colors ${style.banner}`;
+      pill.textContent = style.label;
+      scoreEl.textContent = `${data.overall_score_out_of_10 ?? "-"}/10`;
+      document.getElementById("categoryTag").textContent = data.product_name || "Precautionary Audit";
+      document.getElementById("verdictSummary").textContent = data.summary || "";
+
+      // Counts
+      const counts = { all: data.ingredients.length, HIGH_RISK: 0, MODERATE_RISK: 0, LOW_RISK: 0, EDC: 0 };
+      data.ingredients.forEach((item) => {
+        const r = item.risk_level;
+        if (counts[r] !== undefined) counts[r]++;
+        if (item.is_endocrine_disruptor) counts.EDC++;
+      });
+
+      document.getElementById("countAll").textContent = counts.all;
+      document.getElementById("countHigh").textContent = counts.HIGH_RISK;
+      document.getElementById("countEdc").textContent = counts.EDC;
+      document.getElementById("countMod").textContent = counts.MODERATE_RISK;
+      document.getElementById("countLow").textContent = counts.LOW_RISK;
+
+      updateFilterPillUI();
+      renderIngredientCards();
+    }
+
+    function updateFilterPillUI() {
+      document.querySelectorAll(".filter-pill").forEach((btn) => {
+        const isActive = btn.dataset.filter === activeFilter;
+        if (isActive) {
+          btn.className = "filter-pill active border border-[#1F2421] bg-[#1F2421] text-white rounded-full px-3.5 py-1.5 text-xs font-semibold whitespace-nowrap cursor-pointer transition";
+        } else {
+          btn.className = "filter-pill border border-[#E2DFD7] bg-white text-[#5C635E] hover:bg-[#FAF9F6] rounded-full px-3.5 py-1.5 text-xs font-semibold whitespace-nowrap cursor-pointer transition";
+        }
+      });
+    }
+
+    function renderIngredientCards() {
+      const listEl = document.getElementById("ingredientsList");
+      listEl.innerHTML = "";
+
+      const priority = { HIGH_RISK: 0, UNKNOWN: 1, MODERATE_RISK: 2, LOW_RISK: 3 };
+      const sorted = [...currentScanData.ingredients].sort(
+        (a, b) => (priority[a.risk_level] ?? 4) - (priority[b.risk_level] ?? 4)
+      );
+
+      const filtered = sorted.filter((item) => {
+        if (activeFilter === "all") return true;
+        if (activeFilter === "EDC") return Boolean(item.is_endocrine_disruptor);
+        return item.risk_level === activeFilter;
+      });
+
+      if (filtered.length === 0) {
+        listEl.innerHTML = `<p class="text-center text-xs text-[#5C635E] py-8">No ingredients match this filter.</p>`;
+        return;
+      }
+
+      const badgeConfig = {
+        LOW_RISK: { cls: "bg-[#E7F4EC] text-[#1B5E3A]", label: "Low Risk" },
+        MODERATE_RISK: { cls: "bg-[#FEF5E6] text-[#8A5300]", label: "Moderate" },
+        HIGH_RISK: { cls: "bg-[#FDECEC] text-[#991B1B]", label: "High Risk" },
+        UNKNOWN: { cls: "bg-[#EFECE6] text-[#4A504C]", label: "Unknown" }
+      };
+
+      filtered.forEach((item) => {
+        const badge = badgeConfig[item.risk_level] || badgeConfig.UNKNOWN;
+        const showOcrDiff =
+          item.scanned_name &&
+          item.inci_name &&
+          item.scanned_name.toLowerCase() !== item.inci_name.toLowerCase();
+
+        const edcBadgeHtml = item.is_endocrine_disruptor
+          ? `<span class="inline-flex items-center gap-1 text-[10px] font-bold uppercase px-2 py-0.5 rounded-md bg-[#7F1D1D] text-white">EDC Flag</span>`
+          : "";
+
+        const citedListsHtml =
+          Array.isArray(item.flagged_by) && item.flagged_by.length > 0
+            ? `<div class="flex flex-wrap gap-1.5 mt-2">
+                ${item.flagged_by
+                  .map(
+                    (ref) =>
+                      `<span class="text-[10px] font-semibold px-2 py-0.5 rounded-md bg-[#F7F6F2] border border-[#E2DFD7] text-[#4A504C]">${esc(ref)}</span>`
+                  )
+                  .join("")}
+              </div>`
+            : "";
+
+        const card = document.createElement("article");
+        card.className = "bg-white border border-[#E2DFD7] rounded-xl p-3.5 shadow-sm";
+        card.innerHTML = `
+          <div class="flex items-start justify-between gap-2 mb-1">
+            <div>
+              <div class="font-bold text-sm text-[#1F2421] leading-snug">${esc(item.inci_name || item.scanned_name)}</div>
+              ${showOcrDiff ? `<div class="text-[10px] text-[#5C635E]">Label text: "${esc(item.scanned_name)}"</div>` : ""}
+            </div>
+            <div class="flex items-center gap-1 shrink-0">
+              ${edcBadgeHtml}
+              <span class="text-[10px] font-extrabold uppercase px-2.5 py-0.5 rounded-full ${badge.cls}">
+                ${badge.label}
+              </span>
+            </div>
+          </div>
+          <p class="text-xs text-[#5C635E] leading-relaxed mt-1">${esc(item.reason)}</p>
+          ${citedListsHtml}
+        `;
+        listEl.appendChild(card);
+      });
+    }
+
+    document.querySelectorAll(".filter-pill").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        activeFilter = btn.dataset.filter;
+        updateFilterPillUI();
+        renderIngredientCards();
+      });
+    });
+
+    // History Drawer Logic
+    function updateHistoryBadge() {
+      document.getElementById("historyCount").textContent = recentScans.length;
+    }
+
+    function renderHistoryDrawer() {
+      const listEl = document.getElementById("historyList");
+      listEl.innerHTML = "";
+
+      if (recentScans.length === 0) {
+        listEl.innerHTML = `<p class="text-xs text-[#5C635E] text-center mt-8">No scans saved yet.</p>`;
+        return;
+      }
+
+      const verdictBadge = {
+        LOW_TOX_APPROVED: { cls: "bg-[#E7F4EC] text-[#1B5E3A]", label: "Approved" },
+        CAUTION: { cls: "bg-[#FEF5E6] text-[#8A5300]", label: "Caution" },
+        AVOID: { cls: "bg-[#FDECEC] text-[#991B1B]", label: "Avoid" }
+      };
+
+      recentScans.forEach((entry) => {
+        const v = verdictBadge[entry.data.overall_verdict] || verdictBadge.CAUTION;
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "bg-white border border-[#E2DFD7] hover:bg-[#FAF9F6] rounded-xl p-3 text-left transition cursor-pointer shadow-sm";
+        btn.innerHTML = `
+          <div class="flex items-center justify-between gap-2 mb-1.5">
+            <span class="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full ${v.cls}">
+              ${v.label} &bull; ${esc(entry.data.overall_score_out_of_10 ?? "-")}/10
+            </span>
+            <span class="text-[11px] text-[#5C635E]">${esc(entry.timestamp)}</span>
+          </div>
+          <p class="text-xs font-semibold text-[#1F2421] mb-0.5">${esc(entry.data.product_name || "Scanned Product")}</p>
+          <p class="text-xs text-[#5C635E] line-clamp-2 leading-relaxed">${esc(entry.data.summary)}</p>
+        `;
+        btn.addEventListener("click", () => {
+          currentScanData = entry.data;
+          activeFilter = "all";
+          renderResults(entry.data);
+          document.getElementById("historyDrawer").classList.add("hidden");
+          switchView("results");
+        });
+        listEl.appendChild(btn);
+      });
+    }
+
+    document.getElementById("historyBtn").addEventListener("click", () => {
+      renderHistoryDrawer();
+      document.getElementById("historyDrawer").classList.remove("hidden");
+    });
+
+    document.getElementById("closeHistoryBtn").addEventListener("click", () => {
+      document.getElementById("historyDrawer").classList.add("hidden");
+    });
+
+    document.getElementById("clearHistoryBtn").addEventListener("click", () => {
+      recentScans = [];
+      updateHistoryBadge();
+      renderHistoryDrawer();
+    });
+  </script>
+</body>
+</html>
